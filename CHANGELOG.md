@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.8.12] — UNRELEASED
+
+### Changed
+
+- Aligned the component version with freemkv 1.8.12. No emulator behavior changes.
+
 ## [1.8.11] — 2026-11-21
 
 ### Changed
