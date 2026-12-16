@@ -55,71 +55,6 @@ fn log_lazy(num: u32, msg: impl FnOnce() -> String) {
     }
 }
 
-/// Look up the unlock signature for this emulated drive using libfreemkv.
-/// Matches the drive's INQUIRY fields + firmware date against the bundled profile database.
-fn lookup_unlock_signature(profile: &LoadedProfile, n: u32) -> [u8; 4] {
-    use libfreemkv::DriveId;
-
-    // Extract firmware date from GET_CONFIG 010C feature data
-    let firmware_date = profile
-        .find_feature(0x010C)
-        .and_then(|data| {
-            // Feature descriptor: [0-1] code, [2] version, [3] addl_len, [4+] data
-            if data.len() > 4 {
-                let date_bytes = &data[4..16.min(data.len())];
-                Some(String::from_utf8_lossy(date_bytes).trim().to_string())
-            } else {
-                None
-            }
-        })
-        .unwrap_or_default();
-
-    // Build DriveId from INQUIRY + firmware date via libfreemkv's `from_inquiry`
-    // parser/Display; freemkv-unlock's catalog uses its own raw `DriveId`, so
-    // map the four fields across (the two crates' DriveId are deliberately distinct).
-    let lf_drive_id = DriveId::from_inquiry(&profile.inquiry, &firmware_date);
-    let drive_id = freemkv_unlock::DriveId {
-        vendor_id: lf_drive_id.vendor_id.clone(),
-        product_id: lf_drive_id.product_id.clone(),
-        product_revision: lf_drive_id.product_revision.clone(),
-        vendor_specific: lf_drive_id.vendor_specific.clone(),
-        firmware_date: lf_drive_id.firmware_date.clone(),
-    };
-
-    // Search the bundled drive-unlock profiles via freemkv-unlock's public catalog
-    // API (the single freemkv-unlock crate, same crate libfreemkv depends on).
-    if let Some(profiles) = freemkv_unlock::ld::profiles() {
-        if let Some(m) = profiles.get(&drive_id)
-            && m.profile.signature != [0; 4]
-        {
-            log(
-                n,
-                &format!(
-                    "  Profile matched: {} {} {} (sig={:02x}{:02x}{:02x}{:02x})",
-                    m.profile.identity.vendor_id.trim(),
-                    m.profile.identity.vendor_specific.trim(),
-                    m.profile.identity.product_revision.trim(),
-                    m.profile.signature[0],
-                    m.profile.signature[1],
-                    m.profile.signature[2],
-                    m.profile.signature[3]
-                ),
-            );
-            return m.profile.signature;
-        }
-        // No match — log clearly
-        log(
-            n,
-            &format!(
-                "  No profile match for: {} (date={})",
-                lf_drive_id, firmware_date
-            ),
-        );
-    }
-
-    [0; 4]
-}
-
 /// Serializes every test that touches the emulator's process-global SCSI state
 /// (MEDIA_CHANGED, NEW_MEDIA_EVENT, LAST_SENSE). It lives OUTSIDE the test module
 /// because the control-socket tests need it too: `cmd_load` / `cmd_eject` call
@@ -557,42 +492,9 @@ fn cmd_write_buffer(hdr: &mut SgIoHdr, n: u32) {
 /// Allocation size for the READ_BUFFER unlock response: host-requested
 /// `dxfer_len` (untrusted u32) clamped to 64 bytes, since the unlock reply
 /// only populates bytes `[0:4]` and `[12:16]` — never an OOM-sized alloc.
-fn unlock_resp_len(dxfer_len: u32) -> usize {
-    (dxfer_len as usize).min(64)
-}
-
 fn cmd_read_buffer(hdr: &mut SgIoHdr, profile: &LoadedProfile, n: u32) {
     let mode = hdr.cdb(1) & 0x1F;
     let buf_id = hdr.cdb(2);
-
-    // The unlock-handshake CDB shapes are owned by the unlocker crate, not
-    // open-coded here.
-    let is_unlock = freemkv_unlock::ld::is_unlock_read_buffer(mode, buf_id);
-
-    if is_unlock {
-        // Look up drive signature from libfreemkv bundled profiles.
-        // Match the emulated drive's INQUIRY fields against the profile database.
-        let sig = lookup_unlock_signature(profile, n);
-        // `dxfer_len` is untrusted; an unclamped alloc could OOM-abort the
-        // emulator. The response only ever populates [0:4] and [12:16], so
-        // clamp to 64 bytes (write_response truncates to dxfer_len anyway).
-        let mut resp = vec![0u8; unlock_resp_len(hdr.dxfer_len)];
-        if resp.len() >= 16 {
-            // Signature at [0:4] from profile database
-            resp[0..4].copy_from_slice(&sig);
-            // 4-byte verification marker at [12:16] — owned by the unlocker.
-            resp[12..16].copy_from_slice(freemkv_unlock::ld::UNLOCK_MARKER);
-        }
-        hdr.write_response(&resp);
-        log(
-            n,
-            &format!(
-                "READ_BUFFER mode={} buf=0x{:02X} -> UNLOCK (sig={:02x}{:02x}{:02x}{:02x})",
-                mode, buf_id, sig[0], sig[1], sig[2], sig[3]
-            ),
-        );
-        return;
-    }
 
     match mode {
         // Mode 2: Data — look up by buffer ID from profile

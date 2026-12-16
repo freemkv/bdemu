@@ -3,7 +3,7 @@ name = "bdemu"
 version = "1.8.11"
 edition = "2024"
 rust-version = "1.98"
-# OFF crates.io: bdemu git-deps freemkv-unlock (never published), so it can only
+# OFF crates.io: bdemu git-deps libfreemkv (never published), so it can only
 # be built from source, not published. Marking it private also lets cargo-deny's
 # allow-wildcard-paths apply to the internal sibling deps (see deny.toml).
 publish = false
@@ -29,11 +29,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 once_cell = "1"
 libfreemkv = "1.8"
-# bdemu impersonates an ld-unlockable drive, so it needs the drive-emulation
-# surface (`ld::profiles()` + the unlock-handshake wire format) — the `emulation`
-# feature. Same single freemkv-unlock crate libfreemkv depends on, resolved by
-# the git-tag patch below.
-freemkv-unlock = { version = "1.8", features = ["emulation"] }
 
 [profile.release]
 lto = "thin"
@@ -51,4 +46,3 @@ codegen-units = 1
 # this tag to the new version before regenerating Cargo.lock. Local dev overrides
 # it with a path patch via the gitignored .cargo/config.toml.
 libfreemkv = { git = "https://github.com/freemkv/libfreemkv", tag = "v1.8.11" }
-freemkv-unlock = { git = "https://github.com/freemkv/freemkv-unlock", tag = "v1.8.11" }

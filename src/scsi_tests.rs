@@ -272,62 +272,6 @@ fn lookup_sector_resolves_out_of_order_capture() {
     assert_eq!(lookup_sector(&map, 1002), None);
 }
 
-// The unlock response must not size its allocation from raw, untrusted
-// `dxfer_len` — a hostile huge value would OOM-abort. Clamped to 64 bytes
-// (the reply only touches [0:4]/[12:16]), while small requests pass through.
-#[test]
-fn unlock_resp_len_clamps_hostile_dxfer_len() {
-    // A hostile multi-GB transfer length must be clamped to 64 bytes —
-    // never a ~4 GiB allocation.
-    assert_eq!(unlock_resp_len(0xFFFF_FFFF), 64);
-    assert_eq!(unlock_resp_len(1 << 30), 64); // 1 GiB request -> 64
-    // The clamp boundary.
-    assert_eq!(unlock_resp_len(64), 64);
-    assert_eq!(unlock_resp_len(65), 64);
-    // Smaller-than-clamp requests pass through unchanged (so a host that
-    // asks for fewer than 16 bytes still gets the marker-guard semantics).
-    assert_eq!(unlock_resp_len(16), 16);
-    assert_eq!(unlock_resp_len(0), 0);
-}
-
-/// Find an unlock (mode, buf_id) pair the unlocker recognises, without
-/// open-coding the variant CDB bytes here — those internals live in the
-/// freemkv-unlock-ld crate.
-fn an_unlock_mode_and_buf() -> (u8, u8) {
-    for mode in 0u8..=0x1F {
-        for buf_id in 0u8..=0xFF {
-            if freemkv_unlock::ld::is_unlock_read_buffer(mode, buf_id) {
-                return (mode, buf_id);
-            }
-        }
-    }
-    panic!("the unlocker must recognise at least one unlock READ_BUFFER CDB");
-}
-
-// End-to-end: an unlock READ_BUFFER with a normal 64-byte transfer
-// produces the unlock marker at [12:16], confirming the clamped path
-// still serves a real request (dxfer_len here equals the host buffer).
-#[test]
-fn read_buffer_unlock_writes_marker() {
-    let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
-
-    let profile = empty_profile();
-    // Unlock READ_BUFFER (0x3C); mode = cdb[1]&0x1F, buf = cdb[2], both
-    // sourced from the unlocker's public seam rather than hardcoded.
-    let (mode, buf_id) = an_unlock_mode_and_buf();
-    let cdb = [0x3Cu8, mode, buf_id, 0, 0, 0, 0, 0, 0, 0];
-    let mut data = vec![0u8; 64];
-    let mut sense = [0u8; 32];
-    let mut hdr = hdr_for(&cdb, &mut data, &mut sense);
-
-    handle_scsi(&mut hdr, &profile);
-
-    assert_eq!(
-        &data[12..16],
-        freemkv_unlock::ld::UNLOCK_MARKER,
-        "unlock marker must be written"
-    );
-}
 // ------------------------------------------------------------------
 // READ(10) / READ(12) — the miss-vs-hit distinction
 // ------------------------------------------------------------------
@@ -580,13 +524,7 @@ fn read_buffer_unimplemented_mode_is_illegal_request() {
     set_media_changed(false);
 
     let profile = empty_profile();
-    // Mode 0, with a buffer id the unlocker does not claim.
-    let mut cdb = [0x3Cu8, 0, 0x00, 0, 0, 0, 0, 0, 64, 0];
-    let mut buf_id = 0u8;
-    while freemkv_unlock::ld::is_unlock_read_buffer(0, buf_id) {
-        buf_id += 1;
-    }
-    cdb[2] = buf_id;
+    let cdb = [0x3Cu8, 0, 0x00, 0, 0, 0, 0, 0, 64, 0];
 
     let mut data = vec![0u8; 64];
     let mut sense = [0u8; 32];
@@ -717,13 +655,7 @@ fn read_buffer_mode6_is_deliberate_empty_good() {
     set_media_changed(false);
 
     let profile = empty_profile();
-    // Mode 6 with a buffer id the unlocker does not claim (so it reaches the
-    // mode-6 arm, not the unlock fast-path).
-    let mut buf_id = 0u8;
-    while freemkv_unlock::ld::is_unlock_read_buffer(6, buf_id) {
-        buf_id += 1;
-    }
-    let cdb = [0x3Cu8, 6, buf_id, 0, 0, 0, 0, 0, 64, 0];
+    let cdb = [0x3Cu8, 6, 0x00, 0, 0, 0, 0, 0, 64, 0];
     let mut data = vec![0xEEu8; 64];
     let mut sense = [0u8; 32];
     let mut hdr = hdr_for(&cdb, &mut data, &mut sense);
@@ -1162,8 +1094,6 @@ fn read_buffer_mode2_serves_profile_buffer() {
     let _g = guard();
     let mut p = empty_profile();
     p.read_bufs.push((0x02, vec![0xAB, 0xCD]));
-    // buf id 0x02, ensure it is not an unlock shape.
-    assert!(!freemkv_unlock::ld::is_unlock_read_buffer(2, 0x02));
     let cdb = [0x3C, 0x02, 0x02, 0, 0, 0, 0, 0, 2, 0];
     let (status, data, _) = run(&p, &cdb, 2);
     assert_eq!(status, 0x00);
@@ -1229,65 +1159,6 @@ fn call_numbers_strictly_increase() {
     let a = call();
     let b = call();
     assert!(b > a, "call() must advance: {a} then {b}");
-}
-
-/// Build an INQUIRY + 0x010C feature that libfreemkv parses into `id`.
-fn profile_for_identity(id: &freemkv_unlock::ld::Identity) -> LoadedProfile {
-    let mut p = empty_profile();
-    let mut put = |start: usize, end: usize, s: &str| {
-        let field = &mut p.inquiry[start..end];
-        field.fill(b' ');
-        field[..s.len()].copy_from_slice(s.as_bytes());
-    };
-    put(8, 16, id.vendor_id.trim());
-    put(16, 32, id.product_id.trim());
-    put(32, 36, id.product_revision.trim());
-    put(36, 43, id.vendor_specific.trim());
-    let mut feat = vec![0x01, 0x0C, 0x00, 0x0C];
-    let mut date = [b' '; 12];
-    date[..id.firmware_date.trim().len()].copy_from_slice(id.firmware_date.trim().as_bytes());
-    feat.extend_from_slice(&date);
-    p.features.push((0x010C, feat));
-    p
-}
-
-#[test]
-fn unlock_signature_comes_from_the_matching_catalog_entry() {
-    let catalog = freemkv_unlock::ld::profiles().expect("bundled catalog parses");
-    let fits = |id: &freemkv_unlock::ld::Identity| {
-        id.vendor_id.trim().len() <= 8
-            && id.product_id.trim().len() <= 16
-            && id.product_revision.trim().len() <= 4
-            && id.vendor_specific.trim().len() <= 7
-            && !id.firmware_date.trim().is_empty()
-            && id.firmware_date.trim().len() <= 12
-    };
-    let (profile, want) = catalog
-        .mt1959_a
-        .iter()
-        .chain(&catalog.mt1959_b)
-        .chain(&catalog.renesas)
-        .filter(|d| fits(&d.identity))
-        .find_map(|d| {
-            let p = profile_for_identity(&d.identity);
-            let lf = libfreemkv::DriveId::from_inquiry(&p.inquiry, d.identity.firmware_date.trim());
-            let id = freemkv_unlock::DriveId {
-                vendor_id: lf.vendor_id.clone(),
-                product_id: lf.product_id.clone(),
-                product_revision: lf.product_revision.clone(),
-                vendor_specific: lf.vendor_specific.clone(),
-                firmware_date: lf.firmware_date.clone(),
-            };
-            let sig = catalog.get(&id)?.profile.signature;
-            (sig != [0; 4] && sig != [1; 4]).then_some((p, sig))
-        })
-        .expect("catalog must hold a drive with a non-zero signature");
-    assert_eq!(lookup_unlock_signature(&profile, 0), want);
-}
-
-#[test]
-fn unlock_signature_is_zero_for_an_unknown_drive() {
-    assert_eq!(lookup_unlock_signature(&empty_profile(), 0), [0; 4]);
 }
 
 #[test]
