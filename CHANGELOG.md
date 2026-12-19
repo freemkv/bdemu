@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.8.13] — UNRELEASED
+
+### Changed
+
+- Aligned the component version and sibling dependency pins with freemkv 1.8.13. No emulator behavior changes.
+
 ## [1.8.12] — 2026-12-18
 
 ### Changed
