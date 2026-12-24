@@ -231,6 +231,17 @@ fn each_metadata_failure_counts_only_if_that_structure_is_required() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// An empty tray or an unreadable disc opens too: until the new disc has been read, an earlier
+// capture in the folder stays. Only a drive could show it, so this reads the source.
+#[test]
+fn an_earlier_capture_stays_until_the_new_disc_has_been_read() {
+    let source = include_str!("capture.rs");
+    let at = |what: &str| source.find(what).unwrap_or_else(|| panic!("no {what}"));
+    let removes = at("= capture_metadata(&mut exec, dir)");
+    assert!(at("read_filesystem(&mut session)") < removes);
+    assert!(at(".metadata_sector_ranges(&mut session)") < removes);
+}
+
 // A structure the new disc lacks must not keep the file of the disc captured there before.
 #[test]
 fn a_capture_removes_the_files_of_an_earlier_one() {
