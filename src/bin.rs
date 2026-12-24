@@ -17,12 +17,6 @@ use socket_name::socket_path;
 mod sanitize;
 use sanitize::sanitize_for_terminal;
 
-// Same mechanism for the profile loader: `run` checks what the shim will load. Only that check
-// is used here.
-#[allow(dead_code)]
-#[path = "profile.rs"]
-mod profile;
-
 fn main() {
     let args: Vec<String> = std::env::args().collect();
 
@@ -75,15 +69,6 @@ fn main() {
                 std::process::exit(1);
             }
 
-            let cmd = &args[cmd_start];
-            let cmd_args = &args[cmd_start + 1..];
-
-            // Without a profile the shim can load, the command would have no drive to talk to.
-            if !can_emulate(&profile, disc.as_deref()) {
-                eprintln!("Error: cannot emulate this drive; {} was not started", cmd);
-                std::process::exit(1);
-            }
-
             // Find libbdemu.so next to the bdemu binary. A failed current_exe()
             // used to coerce to "." and mislead the "not found" error; surface
             // the real cause instead.
@@ -108,6 +93,9 @@ fn main() {
                 eprintln!("Place libbdemu.so next to the bdemu binary.");
                 std::process::exit(1);
             }
+
+            let cmd = &args[cmd_start];
+            let cmd_args = &args[cmd_start + 1..];
 
             use std::process::Command;
             let mut child = Command::new(cmd);
@@ -246,17 +234,6 @@ fn parse_run_args(args: &[String]) -> Result<RunArgs, &'static str> {
     })
 }
 
-// Whether the shim will be able to load `profile` and the disc: `disc`, or the BDEMU_DISC the
-// command inherits. Prints the reason if not. The disc's (possibly huge) data is not read.
-fn can_emulate(profile: &str, disc: Option<&str>) -> bool {
-    let disc = match disc {
-        Some(name) => Some(name.to_string()).filter(|name| !name.is_empty()),
-        None => profile::disc_from_env(),
-    };
-    profile::LoadedProfile::load_drive(profile).is_some()
-        && disc.is_none_or(|name| profile::named_disc_dir(profile, &name).is_some())
-}
-
 fn exit_code_for(status: &std::process::ExitStatus) -> i32 {
     use std::os::unix::process::ExitStatusExt;
     status
@@ -280,10 +257,11 @@ fn usage() {
     println!("  list-discs                                     List available discs");
     println!();
     println!("Examples:");
-    println!("  bdemu capture-disc /dev/sr0 profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000/discs/disc");
-    println!("      (names the disc after its volume, e.g. sample_film; add --eject to eject)");
     println!(
-        "  bdemu run -p profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 -d sample_film -- freemkv info disc://"
+        "  bdemu capture-disc /dev/sr0 ./testbed/disc     Capture + auto-name (add --eject to eject)"
+    );
+    println!(
+        "  bdemu run -p profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 -d sample -- freemkv info disc://"
     );
     println!("  bdemu validate profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000/");
     println!();

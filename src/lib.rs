@@ -23,33 +23,22 @@ struct State {
     emu_state: Arc<Mutex<control::EmulatorState>>,
 }
 
-/// What the shim does with SCSI commands, decided once per process.
-enum Emulation {
-    /// `BDEMU_PROFILE` is not set: commands go to the real device.
-    Off,
-    /// A profile was asked for but it, or the disc named with it, cannot be emulated: commands
-    /// fail. Forwarding them would run them on a real drive.
-    Unusable,
-    On(State),
-}
-
-static STATE: Lazy<Emulation> = Lazy::new(|| start(std::env::var_os("BDEMU_PROFILE")));
-
-fn start(profile: Option<std::ffi::OsString>) -> Emulation {
-    let Some(path) = profile else {
-        eprintln!("bdemu: BDEMU_PROFILE not set");
-        return Emulation::Off;
+static STATE: Lazy<Option<State>> = Lazy::new(|| {
+    let path = match std::env::var("BDEMU_PROFILE") {
+        Ok(p) => p,
+        Err(_) => {
+            eprintln!("bdemu: BDEMU_PROFILE not set");
+            return None;
+        }
     };
-    // Lossy: a path that is not UTF-8 is then not found, which is refused like any other.
-    let path = path.to_string_lossy();
 
-    let Some(loaded) = LoadedProfile::load(&path) else {
-        eprintln!("bdemu: cannot emulate this profile; every SCSI command will fail");
-        return Emulation::Unusable;
+    let loaded = match LoadedProfile::load(&path) {
+        Some(p) => p,
+        None => return None,
     };
 
     let has_disc = loaded.has_disc();
-    let disc_name = profile::disc_from_env();
+    let disc_name = std::env::var("BDEMU_DISC").ok();
 
     eprintln!(
         "bdemu: loaded '{}' ({} features, {} read_bufs, disc={})",
@@ -80,8 +69,8 @@ fn start(profile: Option<std::ffi::OsString>) -> Emulation {
     // Start control socket listener
     control::start_listener(Arc::clone(&profile), Arc::clone(&emu_state));
 
-    Emulation::On(State { profile, emu_state })
-}
+    Some(State { profile, emu_state })
+});
 
 // Base directory the control socket joins "discs" onto: the profile dir
 // itself, or a JSON profile's parent ("." for a bare filename).
@@ -123,25 +112,23 @@ unsafe fn forward_ioctl(
 ) -> libc::c_int {
     match *REAL_IOCTL {
         Some(real) => unsafe { real(fd, request, arg) },
-        // dlsym never found the real ioctl: fail with EINVAL rather than a stale errno.
-        None => fail_with(libc::EINVAL),
-    }
-}
-
-// A failed ioctl: -1 with `errno` set. The shim ships as a Linux .so; the cfg just keeps the
-// non-Linux precommit build (macOS) compiling with its errno accessor.
-fn fail_with(errno: libc::c_int) -> libc::c_int {
-    unsafe {
-        #[cfg(target_os = "linux")]
-        {
-            *libc::__errno_location() = errno;
+        // dlsym never found the real ioctl: fail with EINVAL rather than a stale
+        // errno. The shim ships as a Linux .so; the cfg below just keeps the
+        // non-Linux precommit build (macOS) compiling with its errno accessor.
+        None => {
+            unsafe {
+                #[cfg(target_os = "linux")]
+                {
+                    *libc::__errno_location() = libc::EINVAL;
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    *libc::__error() = libc::EINVAL;
+                }
+            }
+            -1
         }
-        #[cfg(not(target_os = "linux"))]
-        {
-            *libc::__error() = errno;
-        }
     }
-    -1
 }
 
 /// # Safety
@@ -158,16 +145,10 @@ pub unsafe extern "C" fn ioctl(
     if request != SG_IO || arg.is_null() {
         return unsafe { forward_ioctl(fd, request, arg) };
     }
-    unsafe { sg_io(&STATE, fd, arg) }
-}
 
-// One SG_IO command. Safety: `arg` must point to a valid `SgIoHdr`.
-unsafe fn sg_io(emulation: &Emulation, fd: libc::c_int, arg: *mut libc::c_void) -> libc::c_int {
-    let state = match emulation {
-        Emulation::On(state) => state,
-        // Whatever `fd` is: a working profile answers SG_IO on every device, too.
-        Emulation::Unusable => return fail_with(libc::EIO),
-        Emulation::Off => return unsafe { forward_ioctl(fd, SG_IO, arg) },
+    let state = match STATE.as_ref() {
+        Some(s) => s,
+        None => return unsafe { forward_ioctl(fd, request, arg) },
     };
 
     // This cdylib builds panic=unwind, so catch_unwind is the SOLE guard against
