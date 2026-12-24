@@ -155,30 +155,30 @@ fn capture_disc_fails_when_the_device_cannot_be_opened() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-const METADATA_FILES: [&str; 8] = [
-    "capacity.bin",
-    "toc.bin",
-    "disc_info.bin",
-    "ds_00.bin",
-    "ds_01.bin",
-    "ds_03.bin",
-    "ds_0e.bin",
-    "ds_0f.bin",
+// (file, CDB opcode, CDB byte 7, required). Byte 7 is the format of a DISC STRUCTURE.
+const METADATA_FILES: [(&str, u8, u8, bool); 8] = [
+    ("capacity.bin", 0x25, 0x00, true),
+    ("toc.bin", 0x43, 0x10, true),
+    ("disc_info.bin", 0x51, 0x01, true),
+    ("ds_00.bin", 0xAD, 0x00, true),
+    ("ds_01.bin", 0xAD, 0x01, true),
+    ("ds_03.bin", 0xAD, 0x03, false),
+    ("ds_0e.bin", 0xAD, 0x0E, false),
+    ("ds_0f.bin", 0xAD, 0x0F, false),
 ];
 
 #[test]
 fn metadata_capture_writes_every_structure_on_success() {
     let dir = test_scratch_dir("capture_meta_ok");
     let mut exec = |cdb: &[u8], buf: &mut [u8]| -> libfreemkv::Result<usize> {
-        buf[..3].copy_from_slice(&[cdb[0], 0xAB, 0xCD]);
+        buf[..3].copy_from_slice(&[cdb[0], cdb[7], 0xCD]);
         Ok(3)
     };
     assert_eq!(capture_metadata(&mut exec, &dir), 0);
-    for f in METADATA_FILES {
+    for (f, opcode, byte7, _) in METADATA_FILES {
         let data = std::fs::read(dir.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
-        assert_eq!(data.len(), 3, "{f} holds exactly the transferred bytes");
+        assert_eq!(data, [opcode, byte7, 0xCD], "{f} holds its own answer");
     }
-    assert_eq!(std::fs::read(dir.join("capacity.bin")).unwrap()[0], 0x25);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -207,6 +207,45 @@ fn metadata_hard_failures_count_only_required_structures() {
     let mut medium =
         |_: &[u8], _: &mut [u8]| -> libfreemkv::Result<usize> { Err(scsi_error(0x02, Some(0x03))) };
     assert_eq!(capture_metadata(&mut medium, &dir), 5);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// Losing one structure makes the capture partial exactly when that structure is required.
+#[test]
+fn each_metadata_failure_counts_only_if_that_structure_is_required() {
+    let dir = test_scratch_dir("capture_meta_one_fails");
+    for (f, opcode, byte7, required) in METADATA_FILES {
+        let mut exec = |cdb: &[u8], _: &mut [u8]| -> libfreemkv::Result<usize> {
+            if (cdb[0], cdb[7]) == (opcode, byte7) {
+                Err(scsi_error(0x02, Some(0x03)))
+            } else {
+                Ok(3)
+            }
+        };
+        assert_eq!(
+            capture_metadata(&mut exec, &dir),
+            u32::from(required),
+            "{f}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// A structure the new disc lacks must not keep the file of the disc captured there before.
+#[test]
+fn a_capture_removes_the_files_of_an_earlier_one() {
+    let dir = test_scratch_dir("capture_meta_stale");
+    let ours = METADATA_FILES.map(|(f, ..)| f);
+    for f in ours.iter().chain(&["sectors.bin", "notes.txt"]) {
+        std::fs::write(dir.join(f), b"disc A").unwrap();
+    }
+    let mut absent =
+        |_: &[u8], _: &mut [u8]| -> libfreemkv::Result<usize> { Err(scsi_error(0x02, Some(0x05))) };
+    assert_eq!(capture_metadata(&mut absent, &dir), 0);
+    for f in ours.iter().chain(&["sectors.bin"]) {
+        assert!(!dir.join(f).exists(), "{f} is from the earlier disc");
+    }
+    assert!(dir.join("notes.txt").exists(), "not a file bdemu writes");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

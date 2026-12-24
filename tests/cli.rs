@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 const BIN: &str = env!("CARGO_BIN_EXE_bdemu");
@@ -23,7 +24,10 @@ fn scratch(tag: &str) -> PathBuf {
 /// Run `bdemu` with `runtime` as XDG_RUNTIME_DIR (or unset), in `cwd`.
 fn bdemu_in(args: &[&str], runtime: Option<&Path>, cwd: &Path) -> Output {
     let mut cmd = Command::new(BIN);
-    cmd.args(args).current_dir(cwd).env_remove("BDEMU_INSTANCE");
+    cmd.args(args)
+        .current_dir(cwd)
+        .env_remove("BDEMU_INSTANCE")
+        .env_remove("BDEMU_DISC");
     match runtime {
         Some(dir) => cmd.env("XDG_RUNTIME_DIR", dir),
         None => cmd.env_remove("XDG_RUNTIME_DIR"),
@@ -170,29 +174,48 @@ fn run_requires_a_command() {
     }
 }
 
-/// Removes a placeholder libbdemu.so this test created, on drop.
-struct Placeholder(Option<PathBuf>);
+static LIB_IN_USE: Mutex<()> = Mutex::new(());
 
-impl Drop for Placeholder {
+/// The libbdemu.so `bdemu run` finds. If the real one isn't built, a placeholder (ld.so ignores
+/// it) that is removed on drop. The lock keeps one test from removing it under another.
+struct ShimLib {
+    path: PathBuf,
+    created: bool,
+    _lock: MutexGuard<'static, ()>,
+}
+
+impl ShimLib {
+    fn get() -> Self {
+        let lock = LIB_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
+        let path = Path::new(BIN).with_file_name("libbdemu.so");
+        let created = !path.exists();
+        if created {
+            std::fs::write(&path, b"").unwrap();
+        }
+        ShimLib {
+            path,
+            created,
+            _lock: lock,
+        }
+    }
+}
+
+impl Drop for ShimLib {
     fn drop(&mut self) {
-        if let Some(p) = &self.0 {
-            let _ = std::fs::remove_file(p);
+        if self.created {
+            let _ = std::fs::remove_file(&self.path);
         }
     }
 }
 
 // The child gets the args after `--` and the emulator's environment, and its exit code is
-// passed through. A placeholder .so is ignored by ld.so if the real one isn't built.
+// passed through.
 #[test]
 fn run_passes_the_child_env_args_and_exit_code_through() {
-    let lib = Path::new(BIN).with_file_name("libbdemu.so");
-    let _placeholder = if lib.exists() {
-        Placeholder(None)
-    } else {
-        std::fs::write(&lib, b"").unwrap();
-        Placeholder(Some(lib.clone()))
-    };
+    let lib = ShimLib::get();
     let cwd = scratch("run_child");
+    std::fs::create_dir_all(cwd.join("p/discs/d")).unwrap();
+    write_profile(&cwd.join("p"), 96);
     let script = r#"test "$BDEMU_PROFILE" = p || exit 11
         test "$BDEMU_DISC" = d || exit 12
         test "$LD_PRELOAD" = "$1" || exit 13
@@ -210,7 +233,7 @@ fn run_passes_the_child_env_args_and_exit_code_through() {
             "-c",
             script,
             "sh",
-            lib.to_str().unwrap(),
+            lib.path.to_str().unwrap(),
             "two words",
         ],
         None,
@@ -220,18 +243,77 @@ fn run_passes_the_child_env_args_and_exit_code_through() {
     let _ = std::fs::remove_dir_all(&cwd);
 }
 
+// A command whose profile or disc cannot be emulated would talk to the real drive instead.
+#[test]
+fn run_does_not_start_the_command_without_a_usable_profile_and_disc() {
+    let _lib = ShimLib::get();
+    let cwd = scratch("run_unusable");
+    for dir in ["good/discs/d", "no_toml"] {
+        std::fs::create_dir_all(cwd.join(dir)).unwrap();
+    }
+    write_profile(&cwd.join("good"), 96);
+    let json = r#"{"drive": {}, "inquiry": {"raw": ""}, "get_config": {}}"#;
+    std::fs::write(cwd.join("drive.json"), json).unwrap();
+
+    // (profile, --disc, inherited BDEMU_DISC, whether the command starts)
+    for (profile, disc, inherited, starts) in [
+        ("good", None, None, true),
+        ("good", Some("d"), None, true),
+        ("good", None, Some("d"), true),
+        ("good", None, Some(""), true),
+        ("drive.json", None, None, true),
+        ("typo", None, None, false),
+        ("no_toml", None, None, false),
+        ("good", Some("typo"), None, false),
+        ("good", Some(".."), None, false),
+        ("good", None, Some("typo"), false),
+        ("drive.json", Some("d"), None, false),
+    ] {
+        let case = format!("{profile} {disc:?} {inherited:?}");
+        let mut cmd = Command::new(BIN);
+        cmd.current_dir(&cwd).env_remove("BDEMU_DISC");
+        cmd.args(["run", "--profile", profile]);
+        if let Some(d) = disc {
+            cmd.args(["--disc", d]);
+        }
+        if let Some(d) = inherited {
+            cmd.env("BDEMU_DISC", d);
+        }
+        cmd.args(["--", "sh", "-c", "echo started"]);
+        let o = cmd.output().expect("spawn bdemu");
+        assert_eq!(stdout(&o).contains("started"), starts, "{case}");
+        assert_eq!(o.status.code(), Some(i32::from(!starts)), "{case}");
+        if !starts {
+            let err = stderr(&o);
+            assert!(err.contains("was not started"), "{case}: {err}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
 // --- documented examples ---
 
-/// Check every `bdemu run` / `bdemu validate` example in `text`: the profile and disc it
-/// names ship in the repo and `freemkv info` has a URL. Returns how many there were.
+/// Whether a shipped disc holds sector 256, where every disc scan starts (the UDF anchor).
+fn can_be_scanned(disc: &Path) -> bool {
+    let sectors = std::fs::read(disc.join("sectors.bin")).unwrap_or_default();
+    sectors.starts_with(b"BDSM") || sectors.len() > 256 * 2048
+}
+
+/// Check every `bdemu run` / `bdemu validate` example in `text`: the profile ships in the repo,
+/// the disc can be scanned or an earlier example captured one into that profile, and
+/// `freemkv info` has a URL. Returns how many there were.
 fn check_examples(source: &str, text: &str) -> usize {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut found = 0;
+    let mut captured_into = Vec::new();
     for line in text.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
         let Some(profile) = words.iter().find(|w| w.starts_with("profiles/")) else {
             continue;
         };
+        if line.contains("bdemu capture-disc ") {
+            captured_into.extend(profile.split_once("/discs/").map(|(dir, _)| dir));
+        }
         if !(line.contains("bdemu run ") || line.contains("bdemu validate ")) {
             continue;
         }
@@ -240,7 +322,10 @@ fn check_examples(source: &str, text: &str) -> usize {
         assert!(dir.join("drive.toml").is_file(), "{source}: {line}");
         if let Some(i) = words.iter().position(|w| *w == "-d" || *w == "--disc") {
             let disc = dir.join("discs").join(words[i + 1]);
-            assert!(disc.is_dir(), "{source}: no such disc: {line}");
+            assert!(
+                can_be_scanned(&disc) || (!disc.exists() && captured_into.contains(profile)),
+                "{source}: no disc to scan: {line}"
+            );
         }
         if words
             .windows(2)
