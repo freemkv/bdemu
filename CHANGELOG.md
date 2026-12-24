@@ -6,6 +6,10 @@
 
 - Aligned the component version and sibling dependency pins with freemkv 1.8.13. No emulator behavior changes.
 
+### Fixed
+
+- The `run` and `validate` examples in the README, `--help` and the `run` usage error name the shipped profile directory and give `freemkv info` a `disc://` URL.
+
 ## [1.8.12] — 2026-12-18
 
 ### Changed

@@ -1,7 +1,7 @@
 use super::{
-    capture_disc, capture_metadata, capture_summary, clamp_ranges, copy_ranges, fixture_result,
-    next_chunk, progress_due, range_line, rename_to_slug, slugify, sparse_file_size,
-    write_bdsm_header, zero_fill_tail,
+    capture_disc, capture_metadata, capture_summary, clamp_ranges, copy_ranges, finish_capture,
+    fixture_result, next_chunk, progress_due, range_line, rename_to_slug, slugify,
+    sparse_file_size, write_bdsm_header, zero_fill_tail,
 };
 
 #[test]
@@ -373,5 +373,21 @@ fn rename_to_slug_keeps_an_already_named_or_unnamed_dir() {
     assert_eq!(rename_to_slug(&named, "My Disc").unwrap(), named);
     assert!(named.is_dir());
     assert_eq!(rename_to_slug(&named, "***").unwrap(), named);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_partial_capture_fails_and_is_not_renamed() {
+    let root = test_scratch_dir("capture_partial");
+    let out = root.join("capture_out");
+    std::fs::create_dir_all(&out).unwrap();
+    for (read_errors, metadata_errors) in [(1, 0), (0, 1)] {
+        assert!(finish_capture(&out, "My Disc", read_errors, metadata_errors).is_err());
+        assert!(out.is_dir() && !root.join("my_disc").exists());
+    }
+    assert_eq!(
+        finish_capture(&out, "My Disc", 0, 0).unwrap(),
+        root.join("my_disc")
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

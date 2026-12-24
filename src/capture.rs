@@ -122,16 +122,23 @@ pub fn capture_disc(device: &str, output_dir: &str, eject: bool) -> Result<(), S
         }
     }
 
-    // A fixture with zero-filled sectors or a lost required SCSI structure is
-    // silently corrupt: callers (scripts/CI) must tell a partial capture from
-    // a clean one. Bytes stay written for inspection, but skip the slug rename.
-    fixture_result(errors, metadata_errors)?;
-
-    // Rename output dir to slugified volume ID
-    let final_dir = rename_to_slug(dir, &udf.volume_id)?;
+    // Callers (scripts/CI) must tell a partial capture from a clean one.
+    let final_dir = finish_capture(dir, &udf.volume_id, errors, metadata_errors)?;
     println!();
     println!("Capture complete: {}/", final_dir.display());
     Ok(())
+}
+
+// Name a finished capture after its volume. A partial one keeps its bytes for inspection but
+// is reported as a failure and not renamed.
+fn finish_capture(
+    dir: &Path,
+    volume_id: &str,
+    read_errors: u32,
+    metadata_errors: u32,
+) -> Result<std::path::PathBuf, String> {
+    fixture_result(read_errors, metadata_errors)?;
+    rename_to_slug(dir, volume_id)
 }
 
 // Capture every SCSI metadata structure; returns the count of hard failures

@@ -258,6 +258,9 @@ fn documented_examples_use_what_ships() {
     assert_eq!(check_examples("--help", &stdout(&help)), 2);
     let hint = bdemu(&["run", "--profile", "p"]);
     assert_eq!(check_examples("run hint", &stderr(&hint)), 1);
+    let shipped = "profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000";
+    let valid = bdemu(&["validate", shipped]);
+    assert_eq!(valid.status.code(), Some(0), "{}", stdout(&valid));
     let readme = include_str!("../README.md");
     assert!(check_examples("README.md", readme) >= 3);
 }

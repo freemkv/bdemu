@@ -1,6 +1,6 @@
 // bdemu — Blu-ray Drive Emulator CLI (MIT, freemkv project)
-// Usage: bdemu capture-disc /dev/sg4 profiles/bu40n/discs/my_disc/
-//        bdemu validate profiles/bu40n/
+// Usage: bdemu capture-disc /dev/sg4 profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000/discs/my_disc/
+//        bdemu validate profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000/
 
 mod capture;
 
@@ -63,7 +63,9 @@ fn main() {
                 );
                 eprintln!();
                 eprintln!("Example:");
-                eprintln!("  bdemu run --profile profiles/bu40n -- ./freemkv info");
+                eprintln!(
+                    "  bdemu run --profile profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 -- freemkv info disc://"
+                );
                 std::process::exit(1);
             }
 
@@ -258,8 +260,10 @@ fn usage() {
     println!(
         "  bdemu capture-disc /dev/sr0 ./testbed/disc     Capture + auto-name (add --eject to eject)"
     );
-    println!("  bdemu run -p profiles/bu40n -d sample -- ./freemkv info");
-    println!("  bdemu validate profiles/bu40n/");
+    println!(
+        "  bdemu run -p profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 -d sample -- freemkv info disc://"
+    );
+    println!("  bdemu validate profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000/");
     println!();
     println!("https://github.com/freemkv/bdemu");
 }

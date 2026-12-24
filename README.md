@@ -27,8 +27,8 @@ so keep them together.
 # Capture a disc (auto-names; pass --eject to eject the tray afterwards)
 bdemu capture-disc /dev/sr0 ./testbed/disc
 
-# Emulate a drive and scan the captured disc
-bdemu run --profile profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 --disc my_movie -- freemkv info disc://
+# Emulate the drive and disc that ship with bdemu
+bdemu run --profile profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 --disc sample -- freemkv info disc://
 ```
 
 ## Commands
@@ -49,8 +49,8 @@ Control (while emulator is running):
 
 Examples:
   bdemu capture-disc /dev/sr0 ./testbed/disc     Capture + auto-name (add --eject to eject)
-  bdemu run -p profiles/bu40n -d sample -- ./freemkv info
-  bdemu validate profiles/bu40n/
+  bdemu run -p profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 -d sample -- freemkv info disc://
+  bdemu validate profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000/
 ```
 
 `-p` and `-d` are short forms of `--profile` and `--disc`.

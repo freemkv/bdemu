@@ -19,10 +19,10 @@ ignore:
   # CLI entrypoint: argument parsing + process wiring, driven end-to-end by the
   # binary, not reachable from library unit tests.
   - "**/src/bin.rs"
-  # LD_PRELOAD FFI shim: `#[no_mangle] extern "C"` ioctl/dlsym interposers that
-  # only ever run inside a preloaded target process. Unreachable by construction
-  # from unit tests (no preloaded process exists in the test harness).
+  # LD_PRELOAD FFI shim: the `#[no_mangle] extern "C"` ioctl interposer only runs in
+  # a preloaded process. `profile_base` is tested (lib_tests.rs), but coverage ignores
+  # whole files.
   - "**/src/lib.rs"
-  # Real-hardware capture path: `capture_disc`/`scsi_save` issue SG_IO to a
-  # physical SCSI/Blu-ray drive. Untestable without the device by construction.
+  # Real-hardware capture: `capture_disc` needs SG_IO to a physical drive. The rest of
+  # the file is tested (capture_tests.rs), but coverage ignores whole files.
   - "**/src/capture.rs"

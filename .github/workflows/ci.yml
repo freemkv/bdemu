@@ -153,9 +153,9 @@ jobs:
       - run: cargo build --release
         working-directory: bdemu
 
-  # Coverage is informational only and NON-REQUIRED: it is not aggregated by any
-  # umbrella/`needs:` gate, and Codecov runs in informational mode (see
-  # codecov.yml), so it never blocks a merge or release. It mirrors the `test`
+  # Coverage is NON-REQUIRED here: no umbrella/`needs:` gate aggregates this job,
+  # but codecov.yml makes the project and patch statuses enforcing (90% target).
+  # It mirrors the `test`
   # job's sibling-checkout layout — bdemu is not a monorepo, so the siblings and
   # the generated .cargo/config.toml patch are what let cargo resolve at all.
   coverage:
