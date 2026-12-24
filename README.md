@@ -31,6 +31,10 @@ bdemu capture-disc /dev/sr0 ./testbed/disc
 bdemu run --profile profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 --disc sample -- freemkv info disc://
 ```
 
+The command under `--` must be dynamically linked: `LD_PRELOAD` has no effect on the static musl
+`freemkv` CLI from the releases, so use one you built yourself. The host also needs an optical device
+node (`/dev/sr*` or `/dev/sg*`) for drive discovery to find; its commands never reach a real drive.
+
 ## Commands
 
 ```

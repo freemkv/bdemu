@@ -155,9 +155,9 @@ jobs:
 
   # Coverage is NON-REQUIRED here: no umbrella/`needs:` gate aggregates this job,
   # but codecov.yml makes the project and patch statuses enforcing (90% target).
-  # It mirrors the `test`
-  # job's sibling-checkout layout — bdemu is not a monorepo, so the siblings and
-  # the generated .cargo/config.toml patch are what let cargo resolve at all.
+  # It mirrors the `test` job's sibling-checkout layout: bdemu is not a monorepo, so
+  # the siblings and the generated .cargo/config.toml patch are what let cargo
+  # resolve at all.
   coverage:
     if: "${{ !(github.event_name == 'push' && github.ref_type == 'branch' && github.event.commits[0] != null && github.event.commits[1] == null && startsWith(github.event.head_commit.message, 'v') && contains(github.event.head_commit.message, ': bump version')) }}"
     runs-on: ubuntu-latest
