@@ -56,17 +56,6 @@ pub fn capture_disc(device: &str, output_dir: &str, eject: bool) -> Result<(), S
         session.drive_id.product_revision.trim()
     );
 
-    // SCSI metadata. `metadata_errors` counts hard (transport/non-ILLEGAL-
-    // REQUEST) failures on *required* structures, so a drive fault that drops
-    // capacity/TOC/PFI/DI is reported as incomplete, not clean.
-    println!();
-    let mut exec = |cdb: &[u8], buf: &mut [u8]| {
-        session
-            .scsi_execute(cdb, scsi::DataDirection::FromDevice, buf, 5000)
-            .map(|r| r.bytes_transferred)
-    };
-    let metadata_errors = capture_metadata(&mut exec, dir);
-
     // Parse UDF, discover metadata ranges
     println!();
     print_step("  Parsing UDF... ");
@@ -91,6 +80,17 @@ pub fn capture_disc(device: &str, output_dir: &str, eject: bool) -> Result<(), S
     for (i, (s, written)) in ranges.iter().enumerate() {
         println!("{}", range_line(i, *s, *written));
     }
+
+    // SCSI metadata, only now: it removes an earlier capture, which a tray without a readable
+    // disc must not cost. `metadata_errors` counts hard failures of required structures, so a
+    // drive fault that drops one is reported as incomplete, not clean.
+    println!();
+    let mut exec = |cdb: &[u8], buf: &mut [u8]| {
+        session
+            .scsi_execute(cdb, scsi::DataDirection::FromDevice, buf, 5000)
+            .map(|r| r.bytes_transferred)
+    };
+    let metadata_errors = capture_metadata(&mut exec, dir);
 
     // Write BDSM sparse sector map
     println!();

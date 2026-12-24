@@ -79,7 +79,7 @@ Examples:
 
 After a clean capture, the output directory is renamed to a slug of the disc's volume ID (e.g. `disc` becomes `sample_film`). If the name already exists, a number is appended (`sample_film_2`). A partial capture (read errors) keeps the bytes it wrote but is not renamed.
 
-Capturing into a directory that already holds a capture replaces it: the files `capture-disc` writes are removed first, and other files are left alone.
+Capturing into a directory that already holds a capture replaces it: once the new disc has been read, the files `capture-disc` writes are removed, and other files are left alone.
 
 The tray is **not** ejected by default. Pass `--eject` to `capture-disc` if you
 want the disc ejected once the capture finishes. Eject is irreversible on

@@ -1,6 +1,4 @@
-// bdemu — Blu-ray Drive Emulator — MIT — freemkv project
-// Drive profile loader — directory-based with .bin files + TOML metadata
-//
+// bdemu (Blu-ray Drive Emulator), MIT, freemkv project. Drive profiles: .bin files + TOML.
 // The CLI and the fuzz target (fuzz/fuzz_targets/parsers.rs) compile this file on their own:
 // no `crate::` paths here, and a new dependency also goes into fuzz/Cargo.toml.
 
