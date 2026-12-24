@@ -219,6 +219,16 @@ fn metadata_absent_structures_are_not_failures() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// A required structure that cannot be written is as lost as one that cannot be read.
+#[test]
+fn metadata_write_failures_count_required_structures() {
+    let dir = test_scratch_dir("capture_meta_unwritable");
+    let missing = dir.join("no_such_dir");
+    let mut exec = |_: &[u8], _: &mut [u8]| -> libfreemkv::Result<usize> { Ok(3) };
+    assert_eq!(capture_metadata(&mut exec, &missing), 5);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn ranges_are_clamped_to_the_u32_lba_space() {
     assert_eq!(

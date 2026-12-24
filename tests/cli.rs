@@ -181,10 +181,10 @@ impl Drop for Placeholder {
     }
 }
 
-// The child gets exactly the args after `--`, and its exit code is passed
-// through. A placeholder .so is ignored by ld.so if the real one isn't built.
+// The child gets the args after `--` and the emulator's environment, and its exit code is
+// passed through. A placeholder .so is ignored by ld.so if the real one isn't built.
 #[test]
-fn run_passes_the_child_args_and_exit_code_through() {
+fn run_passes_the_child_env_args_and_exit_code_through() {
     let lib = Path::new(BIN).with_file_name("libbdemu.so");
     let _placeholder = if lib.exists() {
         Placeholder(None)
@@ -193,13 +193,73 @@ fn run_passes_the_child_args_and_exit_code_through() {
         Placeholder(Some(lib.clone()))
     };
     let cwd = scratch("run_child");
+    let script = r#"test "$BDEMU_PROFILE" = p || exit 11
+        test "$BDEMU_DISC" = d || exit 12
+        test "$LD_PRELOAD" = "$1" || exit 13
+        test "$#" = 2 && test "$2" = "two words" || exit 14
+        exit 7"#;
     let o = bdemu_in(
-        &["run", "--profile", "p", "--", "sh", "-c", "exit 7"],
+        &[
+            "run",
+            "--profile",
+            "p",
+            "--disc",
+            "d",
+            "--",
+            "sh",
+            "-c",
+            script,
+            "sh",
+            lib.to_str().unwrap(),
+            "two words",
+        ],
         None,
         &cwd,
     );
     assert_eq!(o.status.code(), Some(7), "{}", stderr(&o));
     let _ = std::fs::remove_dir_all(&cwd);
+}
+
+// --- documented examples ---
+
+/// Check every `bdemu run` / `bdemu validate` example in `text`: the profile and disc it
+/// names ship in the repo and `freemkv info` has a URL. Returns how many there were.
+fn check_examples(source: &str, text: &str) -> usize {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = 0;
+    for line in text.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let Some(profile) = words.iter().find(|w| w.starts_with("profiles/")) else {
+            continue;
+        };
+        if !(line.contains("bdemu run ") || line.contains("bdemu validate ")) {
+            continue;
+        }
+        found += 1;
+        let dir = root.join(profile);
+        assert!(dir.join("drive.toml").is_file(), "{source}: {line}");
+        if let Some(i) = words.iter().position(|w| *w == "-d" || *w == "--disc") {
+            let disc = dir.join("discs").join(words[i + 1]);
+            assert!(disc.is_dir(), "{source}: no such disc: {line}");
+        }
+        if words
+            .windows(2)
+            .any(|w| w[0].ends_with("freemkv") && w[1] == "info")
+        {
+            assert!(line.contains("disc://"), "{source}: no URL: {line}");
+        }
+    }
+    found
+}
+
+#[test]
+fn documented_examples_use_what_ships() {
+    let help = bdemu(&["--help"]);
+    assert_eq!(check_examples("--help", &stdout(&help)), 2);
+    let hint = bdemu(&["run", "--profile", "p"]);
+    assert_eq!(check_examples("run hint", &stderr(&hint)), 1);
+    let readme = include_str!("../README.md");
+    assert!(check_examples("README.md", readme) >= 3);
 }
 
 // --- capture-disc ---
