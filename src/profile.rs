@@ -1,5 +1,8 @@
 // bdemu — Blu-ray Drive Emulator — MIT — freemkv project
 // Drive profile loader — directory-based with .bin files + TOML metadata
+//
+// The CLI and the fuzz target (fuzz/fuzz_targets/parsers.rs) compile this file on their own:
+// no `crate::` paths here, and a new dependency also goes into fuzz/Cargo.toml.
 
 use std::collections::HashMap;
 use std::fs;
@@ -127,7 +130,18 @@ pub fn parse_sector_file(data: Vec<u8>) -> (Vec<u8>, Vec<(u32, u32, usize)>) {
 }
 
 impl LoadedProfile {
+    /// The drive at `path` with the disc `BDEMU_DISC` names, if any. `None`, with the reason on
+    /// stderr, when either cannot be emulated: a named disc that is not there is not "no disc".
     pub fn load(path: &str) -> Option<Self> {
+        let mut profile = Self::load_drive(path)?;
+        if let Some(name) = disc_from_env() {
+            profile.disc = Some(load_disc(&named_disc_dir(path, &name)?));
+        }
+        Some(profile)
+    }
+
+    /// The drive at `path`, without a disc.
+    pub fn load_drive(path: &str) -> Option<Self> {
         let p = Path::new(path);
 
         // Support both: directory with drive.toml + .bin files, or single .json
@@ -135,6 +149,9 @@ impl LoadedProfile {
             Self::load_dir(p)
         } else if path.ends_with(".json") {
             Self::load_json(path)
+        } else if !p.exists() {
+            eprintln!("bdemu: no such profile: {}", path);
+            None
         } else {
             eprintln!("bdemu: unknown profile format: {}", path);
             None
@@ -277,14 +294,6 @@ impl LoadedProfile {
             }
         }
 
-        // Load disc if BDEMU_DISC is set. Apply the same path-traversal containment
-        // control.rs enforces on the untrusted control-socket peer, so the two
-        // disc-selection paths can't diverge (reject `..`, stay under discs/).
-        let disc = std::env::var("BDEMU_DISC")
-            .ok()
-            .and_then(|disc_name| safe_disc_dir(&dir.join("discs"), &disc_name))
-            .map(|disc_dir| load_disc(&disc_dir));
-
         Some(LoadedProfile {
             name,
 
@@ -301,7 +310,7 @@ impl LoadedProfile {
             } else {
                 read_bin(&dir.join("mode_2a.bin"))
             },
-            disc,
+            disc: None,
         })
     }
 
@@ -456,8 +465,8 @@ impl LoadedProfile {
 /// component AND the canonicalized result stays under `discs_base` AND it is an
 /// existing directory.
 ///
-/// This is the single source of truth for that guard: both the `BDEMU_DISC` env
-/// path (in `load_dir`) and the control-socket `load` command (`control.rs`'s
+/// This is the single source of truth for that guard: both a disc named at startup
+/// (`named_disc_dir`) and the control-socket `load` command (`control.rs`'s
 /// `cmd_load`) call it, so the two disc-selection paths cannot drift apart.
 pub fn safe_disc_dir(discs_base: &Path, name: &str) -> Option<std::path::PathBuf> {
     // Reject anything that is not a single plain path component (separators / dot
@@ -489,6 +498,28 @@ pub fn safe_disc_dir(discs_base: &Path, name: &str) -> Option<std::path::PathBuf
             }
         }
     }
+}
+
+/// The disc `BDEMU_DISC` names. Unset and empty both mean no disc.
+pub fn disc_from_env() -> Option<String> {
+    // Lossy: a name that is not UTF-8 then matches no disc and is refused, not ignored.
+    let name = std::env::var_os("BDEMU_DISC")?;
+    Some(name.to_string_lossy().into_owned()).filter(|name| !name.is_empty())
+}
+
+/// The directory of the disc `name` in the profile at `path`, or `None` with the reason on
+/// stderr. Only a profile directory holds discs.
+pub fn named_disc_dir(path: &str, name: &str) -> Option<std::path::PathBuf> {
+    let profile = Path::new(path);
+    let dir = if profile.is_dir() {
+        safe_disc_dir(&profile.join("discs"), name)
+    } else {
+        None
+    };
+    if dir.is_none() {
+        eprintln!("bdemu: no disc {:?} in profile {}", name, path);
+    }
+    dir
 }
 
 /// Load a disc profile from a directory containing captured SCSI responses.

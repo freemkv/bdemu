@@ -32,7 +32,7 @@ fn zero_fill_tail(buf: &mut [u8], transferred: usize) {
 }
 
 /// Capture a disc's emulation fixture from `device` (e.g. `/dev/sr0`) into
-/// `output_dir`, which is created if absent.
+/// `output_dir`, which is created if absent. An earlier capture in it is replaced.
 ///
 /// On success the directory holds the SCSI response fixtures plus the sparse
 /// metadata sectors disc-info needs, enough to replay the disc without the
@@ -141,10 +141,42 @@ fn finish_capture(
     rename_to_slug(dir, volume_id)
 }
 
-// Capture every SCSI metadata structure; returns the count of hard failures
-// on required structures.
+// (format, name, required). PFI (0x00) and DI (0x01) are required; BCA (0x03) and the disc
+// control / read-only physical-format structures are optional (-> "n/a").
+const DISC_STRUCTURES: [(u8, &str, bool); 5] = [
+    (0x00, "PFI", true),
+    (0x01, "DI", true),
+    (0x03, "BCA", false),
+    // 0x0E and 0x0F are distinct formats and must not share a label.
+    (0x0E, "DCB", false),    // Disc Control Block
+    (0x0F, "PFI_RO", false), // Physical Format Information (read-only)
+];
+
+fn structure_file(fmt: u8) -> String {
+    format!("ds_{:02x}.bin", fmt)
+}
+
+// Remove what an earlier capture wrote to `dir`, and nothing else: a structure the new disc
+// lacks would otherwise keep the old disc's file. Returns how many files could not be removed.
+fn remove_earlier_capture(dir: &Path) -> u32 {
+    let fixed = ["capacity.bin", "toc.bin", "disc_info.bin", "sectors.bin"].map(String::from);
+    let structures = DISC_STRUCTURES.map(|(fmt, ..)| structure_file(fmt));
+    let mut kept = 0;
+    for file in fixed.iter().chain(&structures) {
+        if let Err(e) = fs::remove_file(dir.join(file))
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            println!("  cannot remove the earlier {}: {}", file, e);
+            kept += 1;
+        }
+    }
+    kept
+}
+
+// Capture every SCSI metadata structure into `dir`, cleared of an earlier capture; returns the
+// count of hard failures: required structures, and earlier files that could not be removed.
 fn capture_metadata(exec: &mut Exec<'_>, dir: &Path) -> u32 {
-    let mut metadata_errors: u32 = 0;
+    let mut metadata_errors = remove_earlier_capture(dir);
     // (filename, label, cdb, size, required)
     metadata_errors += scsi_save(
         exec,
@@ -173,25 +205,16 @@ fn capture_metadata(exec: &mut Exec<'_>, dir: &Path) -> u32 {
         256,
         true,
     ) as u32;
-    // PFI (0x00) and DI (0x01) are required; BCA (0x03) and the disc control /
-    // read-only physical-format structures are optional (-> "n/a").
-    for (fmt, name, required) in &[
-        (0x00u8, "PFI", true),
-        (0x01, "DI", true),
-        (0x03, "BCA", false),
-        // 0x0E and 0x0F are distinct formats and must not share a label.
-        (0x0E, "DCB", false),    // Disc Control Block
-        (0x0F, "PFI_RO", false), // Physical Format Information (read-only)
-    ] {
-        let cdb = [0xAD, 0x01, 0, 0, 0, 0, 0, *fmt, 0x10, 0x04, 0, 0];
+    for (fmt, name, required) in DISC_STRUCTURES {
+        let cdb = [0xAD, 0x01, 0, 0, 0, 0, 0, fmt, 0x10, 0x04, 0, 0];
         metadata_errors += scsi_save(
             exec,
             dir,
-            &format!("ds_{:02x}.bin", fmt),
+            &structure_file(fmt),
             &format!("DISC_STRUCTURE 0x{:02X} ({})", fmt, name),
             &cdb,
             4100,
-            *required,
+            required,
         ) as u32;
     }
     metadata_errors

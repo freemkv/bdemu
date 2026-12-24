@@ -24,16 +24,29 @@ so keep them together.
 ## Quick Start
 
 ```bash
-# Capture a disc (auto-names; pass --eject to eject the tray afterwards)
-bdemu capture-disc /dev/sr0 ./testbed/disc
+# Capture a disc into the shipped drive profile. The folder is renamed after the disc's volume,
+# here to sample_film (pass --eject to eject the tray afterwards)
+bdemu capture-disc /dev/sr0 profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000/discs/disc
 
-# Emulate the drive and disc that ship with bdemu
-bdemu run --profile profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 --disc sample -- freemkv info disc://
+# Emulate the shipped drive with the disc you captured
+bdemu run --profile profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 --disc sample_film -- freemkv info disc://
 ```
 
+The shipped `sample` disc has the drive's answers about a disc but only sectors 0-99, so it has no
+readable filesystem and a disc scan of it fails. Use it to test commands such as READ CAPACITY,
+READ TOC and READ of those sectors.
+
 The command under `--` must be dynamically linked: `LD_PRELOAD` has no effect on the static musl
-`freemkv` CLI from the releases, so use one you built yourself. The host also needs an optical device
-node (`/dev/sr*` or `/dev/sg*`) for drive discovery to find; its commands never reach a real drive.
+`freemkv` CLI from the releases, which would talk to the real drive, so use one you built yourself.
+The host also needs an optical device node (`/dev/sr*` or `/dev/sg*`) for drive discovery to find.
+
+**Use a host with no disc in that drive.** bdemu answers the SCSI commands (`SG_IO`) sent to the node
+and never passes them to the drive, but it does not intercept plain file reads. When a sector is
+missing from the capture, libfreemkv may read it straight from `/dev/sr*`, and would get the data of
+the disc in the real drive.
+
+If the profile cannot be loaded or has no disc of the given name, `bdemu run` says why and does not
+start the command.
 
 ## Commands
 
@@ -52,8 +65,9 @@ Control (while emulator is running):
   list-discs                                     List available discs
 
 Examples:
-  bdemu capture-disc /dev/sr0 ./testbed/disc     Capture + auto-name (add --eject to eject)
-  bdemu run -p profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 -d sample -- freemkv info disc://
+  bdemu capture-disc /dev/sr0 profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000/discs/disc
+      (names the disc after its volume, e.g. sample_film; add --eject to eject)
+  bdemu run -p profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000 -d sample_film -- freemkv info disc://
   bdemu validate profiles/hl-dt-st-bd-re-bu40n-1.03-nm00000/
 ```
 
@@ -64,6 +78,8 @@ Examples:
 `capture-disc` uses libfreemkv to parse the disc's UDF filesystem and capture only the sectors needed for emulation. A capture is a few MB instead of tens of GB.
 
 After a clean capture, the output directory is renamed to a slug of the disc's volume ID (e.g. `disc` becomes `sample_film`). If the name already exists, a number is appended (`sample_film_2`). A partial capture (read errors) keeps the bytes it wrote but is not renamed.
+
+Capturing into a directory that already holds a capture replaces it: the files `capture-disc` writes are removed first, and other files are left alone.
 
 The tray is **not** ejected by default. Pass `--eject` to `capture-disc` if you
 want the disc ejected once the capture finishes. Eject is irreversible on
@@ -107,7 +123,7 @@ profiles/my-drive/
 | `BDEMU_PROFILE` | Path to drive profile directory |
 | `BDEMU_DISC` | Disc subdirectory name |
 | `BDEMU_QUIET` | Suppress SCSI command logging |
-| `BDEMU_INSTANCE` | Instance id for the control socket (`$XDG_RUNTIME_DIR/bdemu-<id>.sock`). Unset uses `bdemu.sock`. Set it on both the `bdemu run` side and the `status`/`load`/`eject` side when running two emulators at once, otherwise the second refuses to start rather than stealing the first's socket. Ids may contain ASCII letters, digits, `-` and `_`. |
+| `BDEMU_INSTANCE` | Instance id for the control socket (`$XDG_RUNTIME_DIR/bdemu-<id>.sock`). Unset uses `bdemu.sock`. Set it on both the `bdemu run` side and the `status`/`load`/`eject` side when running two emulators at once: otherwise the second still runs, but without a control socket, and `status`/`load`/`eject` act on the first. Ids may contain ASCII letters, digits, `-` and `_`. |
 
 ## License
 

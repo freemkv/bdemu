@@ -4,11 +4,13 @@
 
 ### Changed
 
-- Aligned the component version and sibling dependency pins with freemkv 1.8.13. No emulator behavior changes.
+- Aligned the component version and sibling dependency pins with freemkv 1.8.13.
 
 ### Fixed
 
-- The `run` and `validate` examples in the README, `--help` and the `run` usage error name the shipped profile directory and give `freemkv info` a `disc://` URL.
+- A profile that cannot be loaded, or a disc name that is not in it, no longer lets the command's SCSI commands through to a real drive: `bdemu run` reports it and does not start the command, and `libbdemu.so` fails the commands. Without `BDEMU_PROFILE` they are still forwarded.
+- `capture-disc` into a directory that holds an earlier capture removes that capture's files first, so a structure the new disc lacks is no longer taken from the old one.
+- The `run` and `validate` examples in the README, `--help` and the `run` usage error name the shipped profile directory and give `freemkv info` a `disc://` URL, and the disc examples use a disc captured in the step before.
 
 ## [1.8.12] — 2026-12-18
 
