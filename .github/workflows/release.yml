@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-22.04
+    runs-on: ${{ fromJSON((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && contains(format(',{0},', vars.CI_LINUX_ARM), ',release-verify,') && '["self-hosted","linux-arm","dispatch:ram=2G","dispatch:cpu=2"]' || '"ubuntu-22.04"') }}
     steps:
       - uses: actions/checkout@v7
       - name: Verify Cargo.toml version matches tag
@@ -81,7 +81,7 @@ jobs:
   # CI (ci.yml on dev, then a green qa.yml) at the same rust-version, same commit.
   test:
     needs: verify
-    runs-on: ubuntu-22.04
+    runs-on: ${{ fromJSON((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && contains(format(',{0},', vars.CI_LINUX_ARM), ',release-test,') && '["self-hosted","linux-arm","dispatch:ram=4G","dispatch:cpu=2"]' || '"ubuntu-22.04"') }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

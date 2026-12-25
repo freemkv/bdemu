@@ -79,7 +79,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ['ubuntu-latest']
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ fromJSON((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && contains(format(',{0},', vars.CI_LINUX_ARM), ',release-tests,') && matrix.os == 'ubuntu-latest' && '["self-hosted","linux-arm","dispatch:ram=4G","dispatch:cpu=2"]' || toJSON(matrix.os)) }}
     steps:
       - uses: actions/checkout@v7
         with:
