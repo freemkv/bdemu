@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.8.15] — UNRELEASED
+
+### Changed
+
+- Carry the 1.8.15 unified release version; no code changes.
+
 ## [1.8.14] — 2026-12-28
 
 ### Changed
