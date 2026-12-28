@@ -39,7 +39,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "bdemu"
-version = "1.8.13"
+version = "1.8.14"
 dependencies = [
  "freemkv-unlock",
  "libc",
@@ -222,8 +222,8 @@ dependencies = [
 
 [[package]]
 name = "freemkv-unlock"
-version = "1.8.13"
-source = "git+https://github.com/freemkv/freemkv-unlock?tag=v1.8.13#96ef950efddd502ce576faf0fbe29f2233d584b3"
+version = "1.8.14"
+source = "git+https://github.com/freemkv/freemkv-unlock?tag=v1.8.14#f59ec063570513d2d4e64939e0b13b243f493346"
 dependencies = [
  "aes",
  "anyhow",
@@ -307,8 +307,8 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "libfreemkv"
-version = "1.8.13"
-source = "git+https://github.com/freemkv/libfreemkv?tag=v1.8.13#1eff9b45d1f0ad9a9c887d73a12859a9bc4eeed1"
+version = "1.8.14"
+source = "git+https://github.com/freemkv/libfreemkv?tag=v1.8.14#60ca2e2e5705b0d0a229ad9237c69e341ca02e14"
 dependencies = [
  "aes",
  "base64",
