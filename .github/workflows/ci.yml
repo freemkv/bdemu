@@ -41,8 +41,8 @@ concurrency:
 # bdemu is a Linux-only product (release.yml builds ubuntu-22.04 only), so
 # there is deliberately no macOS/Windows matrix here.
 
-# Jobs listed in the variable CI_LINUX_ARM (ids, comma-separated, no spaces) run on our
-# own machines; the others, and every pull request from a fork, run on GitHub's.
+# Runner: a job listed in CI_NATIVE, else in CI_LINUX_ARM (comma-separated, no spaces), runs on our
+# own machines. Entries are the names runs-on tests, not always job ids. Unlisted and forks: GitHub.
 jobs:
   # CI owns the changelog: main may never carry a released version without a
   # CHANGELOG.md entry for it. The release orchestrator dates an existing
@@ -83,8 +83,9 @@ jobs:
           checkout: libfreemkv freemkv-unlock
           patch: libfreemkv freemkv-unlock
           self: bdemu
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
         with:
+          toolchain: stable
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
@@ -107,7 +108,9 @@ jobs:
           checkout: libfreemkv freemkv-unlock
           patch: libfreemkv freemkv-unlock
           self: bdemu
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
+        with:
+          toolchain: stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: bdemu
@@ -126,8 +129,12 @@ jobs:
           checkout: libfreemkv freemkv-unlock
           patch: libfreemkv freemkv-unlock
           self: bdemu
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@cargo-deny
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
+        with:
+          toolchain: stable
+      - uses: taiki-e/install-action@4ce04ff71051d1d43b3c1166c70c1e8a958d8dc9 # v2
+        with:
+          tool: cargo-deny
       # Run from the repo dir so the generated .cargo/config.toml path patches apply.
       - run: cargo deny --all-features check advisories bans licenses sources
         working-directory: bdemu
@@ -148,7 +155,9 @@ jobs:
           checkout: libfreemkv freemkv-unlock
           patch: libfreemkv freemkv-unlock
           self: bdemu
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
+        with:
+          toolchain: stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: bdemu
@@ -172,13 +181,16 @@ jobs:
           checkout: libfreemkv freemkv-unlock
           patch: libfreemkv freemkv-unlock
           self: bdemu
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
         with:
+          toolchain: stable
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: bdemu
-      - uses: taiki-e/install-action@cargo-llvm-cov
+      - uses: taiki-e/install-action@4ce04ff71051d1d43b3c1166c70c1e8a958d8dc9 # v2
+        with:
+          tool: cargo-llvm-cov
       - run: cargo llvm-cov --workspace --lcov --output-path lcov.info
         working-directory: bdemu
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
