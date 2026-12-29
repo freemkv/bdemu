@@ -95,7 +95,7 @@ pub fn capture_disc(device: &str, output_dir: &str, eject: bool) -> Result<(), S
     // Write BDSM sparse sector map
     println!();
     let mut file =
-        fs::File::create(dir.join("sectors.bin")).map_err(|e| format!("create: {}", e))?;
+        fs::File::create(dir.join(SECTORS_FILE)).map_err(|e| format!("create: {}", e))?;
     write_bdsm_header(&mut file, &ranges).map_err(|e| format!("write: {}", e))?;
 
     let errors = copy_ranges(&ranges, total, &mut file, |lba, n, slice| {
@@ -141,6 +141,32 @@ fn finish_capture(
     rename_to_slug(dir, volume_id)
 }
 
+// (file, label, CDB, size) of the required structures that are no disc structure. This table,
+// DISC_STRUCTURES and SECTORS_FILE name every file a capture writes, and so removes.
+const SCSI_FILES: [(&str, &str, [u8; 10], usize); 3] = [
+    (
+        "capacity.bin",
+        "READ_CAPACITY",
+        [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        8,
+    ),
+    (
+        "toc.bin",
+        "READ_TOC",
+        [0x43, 0, 0, 0, 0, 0, 0, 0x10, 0, 0],
+        4096,
+    ),
+    (
+        "disc_info.bin",
+        "READ_DISC_INFO",
+        [0x51, 0, 0, 0, 0, 0, 0, 0x01, 0, 0],
+        256,
+    ),
+];
+
+// The BDSM sparse sector map.
+const SECTORS_FILE: &str = "sectors.bin";
+
 // (format, name, required). PFI (0x00) and DI (0x01) are required; BCA (0x03) and the disc
 // control / read-only physical-format structures are optional (-> "n/a").
 const DISC_STRUCTURES: [(u8, &str, bool); 5] = [
@@ -159,11 +185,12 @@ fn structure_file(fmt: u8) -> String {
 // Remove what an earlier capture wrote to `dir`, and nothing else: a structure the new disc
 // lacks would otherwise keep the old disc's file. Returns how many files could not be removed.
 fn remove_earlier_capture(dir: &Path) -> u32 {
-    let fixed = ["capacity.bin", "toc.bin", "disc_info.bin", "sectors.bin"].map(String::from);
+    let fixed = SCSI_FILES.map(|(file, ..)| file.to_string());
     let structures = DISC_STRUCTURES.map(|(fmt, ..)| structure_file(fmt));
     let mut kept = 0;
-    for file in fixed.iter().chain(&structures) {
-        if let Err(e) = fs::remove_file(dir.join(file))
+    let files = fixed.into_iter().chain(structures);
+    for file in files.chain([SECTORS_FILE.to_string()]) {
+        if let Err(e) = fs::remove_file(dir.join(&file))
             && e.kind() != std::io::ErrorKind::NotFound
         {
             println!("  cannot remove the earlier {}: {}", file, e);
@@ -177,34 +204,9 @@ fn remove_earlier_capture(dir: &Path) -> u32 {
 // count of hard failures: required structures, and earlier files that could not be removed.
 fn capture_metadata(exec: &mut Exec<'_>, dir: &Path) -> u32 {
     let mut metadata_errors = remove_earlier_capture(dir);
-    // (filename, label, cdb, size, required)
-    metadata_errors += scsi_save(
-        exec,
-        dir,
-        "capacity.bin",
-        "READ_CAPACITY",
-        &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        8,
-        true,
-    ) as u32;
-    metadata_errors += scsi_save(
-        exec,
-        dir,
-        "toc.bin",
-        "READ_TOC",
-        &[0x43, 0, 0, 0, 0, 0, 0, 0x10, 0, 0],
-        4096,
-        true,
-    ) as u32;
-    metadata_errors += scsi_save(
-        exec,
-        dir,
-        "disc_info.bin",
-        "READ_DISC_INFO",
-        &[0x51, 0, 0, 0, 0, 0, 0, 0x01, 0, 0],
-        256,
-        true,
-    ) as u32;
+    for (file, label, cdb, size) in SCSI_FILES {
+        metadata_errors += scsi_save(exec, dir, file, label, &cdb, size, true) as u32;
+    }
     for (fmt, name, required) in DISC_STRUCTURES {
         let cdb = [0xAD, 0x01, 0, 0, 0, 0, 0, fmt, 0x10, 0x04, 0, 0];
         metadata_errors += scsi_save(
