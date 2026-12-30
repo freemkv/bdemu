@@ -51,7 +51,7 @@ start the command.
 ## Commands
 
 ```
-bdemu 1.8.14
+bdemu 1.8.15
 
 Commands:
   run --profile <dir> [--disc <name>] -- <cmd>   Emulate drive, run command
