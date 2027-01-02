@@ -78,13 +78,16 @@ jobs:
 
   # Tests run as a PARALLEL TRIPWIRE: they fail the run if they fail, but the
   # build job does NOT `needs:` this job. The tag decision was already gated by
-  # CI (ci.yml on dev, then a green qa.yml) at the same rust-version, same commit.
+  # CI (ci.yml and qa.yml on qa) at the same rust-version, same commit.
   test:
     needs: verify
     runs-on: ${{ fromJSON((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && contains(format(',{0},', vars.CI_LINUX_ARM), ',release-test,') && '["self-hosted","linux-arm","dispatch:ram=4G","dispatch:cpu=2"]' || '"ubuntu-22.04"') }}
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/c-compiler
       - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
+        env:
+          TMPDIR: ${{ runner.temp }}
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@v2
@@ -97,7 +100,10 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/c-compiler
       - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
+        env:
+          TMPDIR: ${{ runner.temp }}
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@v2
