@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.9.0] — UNRELEASED
+
+### Removed
+
+- **The LibreDrive handshake.** freemkv 1.9.0 no longer loads LibreDrive microcode into drives, so bdemu no longer answers the READ BUFFER commands of that unlock. An emulated drive now answers them like any other READ BUFFER. An `[unlock]` section in an old profile is still accepted and does nothing.
+
 ## [1.8.15] — 2026-12-30
 
 ### Changed

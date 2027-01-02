@@ -17,8 +17,8 @@ concurrency:
 
 # WHY THE SIBLING CHECKOUTS — this is NOT a monorepo.
 #
-# The committed Cargo.toml resolves libfreemkv and freemkv-unlock (with the
-# `emulation` feature) from git TAGS, so a plain checkout builds against the
+# The committed Cargo.toml resolves libfreemkv and freemkv-unlock
+# from git TAGS, so a plain checkout builds against the
 # LAST RELEASE of both rather than their dev tips — a coordinated change
 # across the repos could not be verified until release-orchestrate.yml cut the tags.
 #

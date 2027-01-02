@@ -239,7 +239,7 @@ impl LoadedProfile {
                         }
                     }
                     "unlock" => {
-                        // Unlock handled automatically by bdemu — no config needed
+                        // Old profiles have this section; bdemu emulates a drive without an unlock.
                     }
                     _ => {}
                 }
