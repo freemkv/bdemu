@@ -47,7 +47,8 @@ pub fn capture_disc(device: &str, output_dir: &str, eject: bool) -> Result<(), S
     println!();
 
     let dev_path = Path::new(device);
-    let mut session = Drive::open(dev_path).map_err(|e| format!("open drive: {}", e))?;
+    let mut session =
+        lib_result(Drive::open(dev_path)).map_err(|e| format!("open drive: {}", e))?;
 
     println!(
         "  Drive: {} {} {}",
@@ -86,8 +87,7 @@ pub fn capture_disc(device: &str, output_dir: &str, eject: bool) -> Result<(), S
     // drive fault that drops one is reported as incomplete, not clean.
     println!();
     let mut exec = |cdb: &[u8], buf: &mut [u8]| {
-        session
-            .scsi_execute(cdb, scsi::DataDirection::FromDevice, buf, 5000)
+        lib_result(session.scsi_execute(cdb, scsi::DataDirection::FromDevice, buf, 5000))
             .map(|r| r.bytes_transferred)
     };
     let metadata_errors = capture_metadata(&mut exec, dir);
@@ -116,7 +116,7 @@ pub fn capture_disc(device: &str, output_dir: &str, eject: bool) -> Result<(), S
         // Don't discard the result: reporting "done" while the disc is still
         // seated is misleading. Print on stdout (same stream as the label,
         // no trailing newline above) so redirection/piping doesn't split them.
-        match session.eject() {
+        match lib_result(session.eject()) {
             Ok(()) => println!("done"),
             Err(e) => println!("eject failed: {} (disc may still be seated)", e),
         }
@@ -390,6 +390,15 @@ fn slugify(name: &str) -> String {
         .collect::<String>()
         .trim_matches('_')
         .to_string()
+}
+
+// The answer of a drive, its error as the library names it.
+fn lib_result<T, E>(answer: Result<T, E>) -> libfreemkv::Result<T>
+where
+    libfreemkv::Error: From<E>,
+{
+    let value = answer?;
+    Ok(value)
 }
 
 // Runs one CDB into a buffer, returning the bytes transferred.
