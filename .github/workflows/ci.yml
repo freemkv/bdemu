@@ -5,10 +5,13 @@ on:
     # A docs-only push runs nothing heavy: promote and the release gate fall back to
     # the last commit this ran on (see their docs_base).
     paths-ignore: ['.github/release-notes/**', '.github/ISSUE_TEMPLATE/**', '.github/QA.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'GOVERNANCE.md', 'ROADMAP.md', 'RELEASE.md', 'TROUBLESHOOTING.md', 'fuzz/README.md']
-    # dev only: qa gets the exact commit dev already passed (qa.yml adds the
-    # release-candidate checks), and main only ever receives the release commit.
-    branches: [dev]
+    # Everything runs on the release candidate. dev takes only changes whose pull request passed
+    # all of it; `gh workflow run ci.yml --ref dev` runs it there on demand.
+    branches: [qa]
+  # A draft runs only the quick jobs. Marking it ready starts all of them.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
 # Rapid dev pushes supersede their own in-progress runs instead of stacking.
 concurrency:
@@ -118,7 +121,7 @@ jobs:
         working-directory: bdemu
 
   deny:
-    if: "${{ !(github.event_name == 'push' && github.ref_type == 'branch' && github.event.commits[0] != null && github.event.commits[1] == null && startsWith(github.event.head_commit.message, 'v') && contains(github.event.head_commit.message, ': bump version')) }}"
+    if: "${{ github.event.pull_request.draft != true && !(github.event_name == 'push' && github.ref_type == 'branch' && github.event.commits[0] != null && github.event.commits[1] == null && startsWith(github.event.head_commit.message, 'v') && contains(github.event.head_commit.message, ': bump version')) }}"
     runs-on: ${{ fromJSON((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && contains(format(',{0},', vars.CI_NATIVE), ',deny,') && '["self-hosted","native"]' || (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && contains(format(',{0},', vars.CI_LINUX_ARM), ',deny,') && '["self-hosted","linux-arm"]' || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v7
@@ -144,7 +147,7 @@ jobs:
   # and release-only link failures are real — the cdylib in particular is not
   # produced by any other job here.
   release-build:
-    if: "${{ !(github.event_name == 'push' && github.ref_type == 'branch' && github.event.commits[0] != null && github.event.commits[1] == null && startsWith(github.event.head_commit.message, 'v') && contains(github.event.head_commit.message, ': bump version')) }}"
+    if: "${{ github.event.pull_request.draft != true && !(github.event_name == 'push' && github.ref_type == 'branch' && github.event.commits[0] != null && github.event.commits[1] == null && startsWith(github.event.head_commit.message, 'v') && contains(github.event.head_commit.message, ': bump version')) }}"
     runs-on: ${{ fromJSON((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && contains(format(',{0},', vars.CI_LINUX_ARM), ',release-build,') && '["self-hosted","linux-arm","dispatch:ram=4G","dispatch:cpu=2"]' || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v7
@@ -170,7 +173,7 @@ jobs:
   # the siblings and the generated .cargo/config.toml patch are what let cargo
   # resolve at all.
   coverage:
-    if: "${{ !(github.event_name == 'push' && github.ref_type == 'branch' && github.event.commits[0] != null && github.event.commits[1] == null && startsWith(github.event.head_commit.message, 'v') && contains(github.event.head_commit.message, ': bump version')) }}"
+    if: "${{ github.event.pull_request.draft != true && !(github.event_name == 'push' && github.ref_type == 'branch' && github.event.commits[0] != null && github.event.commits[1] == null && startsWith(github.event.head_commit.message, 'v') && contains(github.event.head_commit.message, ': bump version')) }}"
     runs-on: ${{ fromJSON((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && contains(format(',{0},', vars.CI_LINUX_ARM), ',coverage,') && '["self-hosted","linux-arm","dispatch:ram=3G","dispatch:cpu=2"]' || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v7

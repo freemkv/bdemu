@@ -1,7 +1,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![CI](https://github.com/freemkv/bdemu/actions/workflows/ci.yml/badge.svg)](https://github.com/freemkv/bdemu/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/freemkv/bdemu?label=latest&color=brightgreen)](https://github.com/freemkv/bdemu/releases/latest)
-[![codecov](https://codecov.io/gh/freemkv/bdemu/branch/dev/graph/badge.svg)](https://codecov.io/gh/freemkv/bdemu)
+[![codecov](https://codecov.io/gh/freemkv/bdemu/branch/qa/graph/badge.svg)](https://codecov.io/gh/freemkv/bdemu)
 
 # bdemu
 

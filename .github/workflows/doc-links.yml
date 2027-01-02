@@ -17,7 +17,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   doc-links:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     uses: freemkv/.github/.github/workflows/guard-doclinks.yml@v1
     with:
       self: bdemu
